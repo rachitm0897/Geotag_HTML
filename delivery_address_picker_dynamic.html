@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Edit Delivery Address - Dynamic Suggestions</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
+  <style>
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background:#f5f5f5; color:#333; }
+
+    .container { max-width: 420px; margin:0 auto; min-height:100vh; background:#fff; display:flex; flex-direction:column; }
+
+    .header { position: sticky; top: 0; background:#fff; z-index: 10; display:flex; align-items:center; justify-content:space-between; padding:16px 20px; border-bottom:1px solid #eee; }
+    .header h1 { font-size:16px; font-weight:600; }
+    .close-btn { background:none; border:0; font-size:24px; color:#666; cursor:pointer; }
+
+    .content { flex:1 1 auto; overflow:auto; padding-bottom: 16px; }
+
+    .form-group { padding: 16px 20px; }
+    .form-group label { display:block; font-size:14px; color:#666; margin-bottom:6px; }
+    .form-group input { width:100%; padding:12px; border:1px solid #ddd; border-radius:6px; background:#fff; font-size:15px; }
+
+    #map { height:260px; margin: 0 20px 16px; border:1px solid #ddd; border-radius:8px; }
+
+    .location-buttons { display:flex; gap:10px; padding: 0 20px 16px; }
+    .btn { flex:1; padding:12px; border-radius:6px; border:1px solid transparent; font-size:14px; cursor:pointer; }
+    .btn-primary { background:#8e44ad; color:#fff; border-color:#8e44ad; }
+    .btn-secondary { background:#e0e0e0; color:#333; border-color:#ccc; }
+
+    .suggestions-section { padding: 0 20px 16px; }
+    .suggestions-title { font-size:15px; font-weight:600; margin-bottom:10px; }
+    .suggestions-list { list-style:none; margin:0; padding:0; }
+    .suggestion-item { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid #eee; cursor:pointer; }
+    .suggestion-item:hover { background:#f8f8f8; }
+    .suggestion-icon { width:6px; height:6px; background:#8e44ad; border-radius:50%; }
+
+    .address-input { padding: 0 20px 12px; }
+    .input-container { position:relative; }
+    .address-input input { width:100%; padding:14px; border:1px solid #ddd; border-radius:8px; font-size:15px; }
+
+    .autocomplete-dropdown { position:absolute; left:0; right:0; top:calc(100% - 8px); background:#fff; border:1px solid #ddd; border-top:none; border-radius:0 0 8px 8px; max-height:220px; overflow:auto; display:none; z-index: 20; }
+    .autocomplete-item { padding:12px 14px; font-size:14px; cursor:pointer; border-bottom:1px solid #eee; }
+    .autocomplete-item:hover { background:#f8f8f8; }
+    .loading { padding:12px; text-align:center; color:#666; font-size:14px; }
+
+    .footer-bar { position: sticky; bottom: 0; background:#fff; border-top:1px solid #eee; box-shadow: 0 -6px 12px rgba(0,0,0,0.06); padding: 10px 20px calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 15; }
+    .footer-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+    .state-info { color:#666; font-size:14px; }
+
+    .continue-btn { width:100%; padding:14px; background:#8e44ad; color:#fff; font-weight:600; border:0; border-radius:8px; font-size:15px; cursor:pointer; }
+    .continue-btn:active { transform: translateY(1px); }
+
+    @media (min-width: 480px) {
+      .container { border: 1px solid #eaeaea; border-radius: 8px; margin: 12px auto; height: calc(100vh - 24px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>EDIT DELIVERY ADDRESS</h1>
+      <button class="close-btn" onclick="closeModal()">&times;</button>
+    </div>
+
+    <div class="content">
+      <div class="form-group">
+        <label for="name">Name</label>
+        <input type="text" id="name" value="tanmay soni" autocomplete="name" />
+      </div>
+
+      <div class="form-group">
+        <label for="contact">Contact Number</label>
+        <input type="tel" id="contact" value="+91 8949072236" autocomplete="tel" inputmode="tel" />
+      </div>
+
+      <div id="map"></div>
+
+      <div class="location-buttons">
+        <button class="btn btn-primary" id="btn-current">USE CURRENT LOCATION</button>
+        <button class="btn btn-secondary" id="btn-select">SELECT ON MAP</button>
+      </div>
+
+      <div class="suggestions-section">
+        <h3 class="suggestions-title">Auto-Complete Suggestions</h3>
+        <ul class="suggestions-list" id="suggestions"></ul>
+      </div>
+
+      <div class="address-input">
+        <div class="input-container">
+          <input type="text" id="address-search" placeholder="Confirm Landmark" />
+          <div id="autocomplete-dropdown" class="autocomplete-dropdown"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-bar">
+      <div class="footer-top">
+        <div class="state-info">State: <strong id="state">Uttar Pradesh</strong></div>
+      </div>
+      <button class="continue-btn" id="btn-continue">Continue</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+  <script>
+    var map, marker, isSelecting = false, geo = null, debounceId = null, lastResults = [];
+    var DEBOUNCE_MS = 800; // polite rate for Nominatim
+    var searchController = null;
+
+    function initMap(){
+      map = L.map('map').setView([26.5123, 80.2329], 15);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors', maxZoom: 19
+      }).addTo(map);
+      marker = L.marker([26.5123, 80.2329], {draggable:true}).addTo(map);
+      marker.on('dragend', function(e) {
+        var p = e.target.getLatLng();
+        reverseGeocode(p.lat, p.lng);
+      });
+      map.on('click', function(e) {
+        if(!isSelecting) return;
+        marker.setLatLng(e.latlng);
+        reverseGeocode(e.latlng.lat, e.latlng.lng);
+        isSelecting = false;
+        map.getContainer().style.cursor = '';
+      });
+      if(navigator.geolocation){
+        navigator.geolocation.getCurrentPosition(function(pos){
+          geo = {lat: pos.coords.latitude, lng: pos.coords.longitude};
+        });
+      }
+      searchAndRender("IIT Kanpur");
+    }
+
+    function reverseGeocode(lat,lng){
+      var url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng + '&zoom=18&addressdetails=1';
+      fetch(url, { headers: { 'Accept-Language': 'en' }})
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+          if(d.display_name){ document.getElementById('address-search').value = d.display_name; }
+        }).catch(function(){});
+    }
+
+    function searchAndRender(q){
+      var dd = document.getElementById('autocomplete-dropdown');
+      if(q.length < 3){ dd.style.display='none'; renderSuggestions([]); return; }
+      dd.style.display='block'; dd.innerHTML = '<div class="loading">Searching...</div>';
+
+      if (searchController) { try { searchController.abort(); } catch(e){} }
+      searchController = ('AbortController' in window) ? new AbortController() : null;
+
+      var url = 'https://nominatim.openstreetmap.org/search?format=json&q=' + encodeURIComponent(q) + '&limit=6&countrycodes=in&addressdetails=1';
+      var fetchOpts = { headers: { 'Accept-Language': 'en' } };
+      if (searchController) fetchOpts.signal = searchController.signal;
+
+      fetch(url, fetchOpts)
+        .then(function(r){ return r.json(); })
+        .then(function(list){
+          lastResults = list || [];
+          renderDropdown(lastResults);
+          renderSuggestions(lastResults);
+        })
+        .catch(function(err){
+          if (err && err.name === 'AbortError') return;
+          dd.innerHTML = '<div class="loading">Error</div>';
+        });
+    }
+
+    function renderDropdown(list){
+      var dd = document.getElementById('autocomplete-dropdown');
+      if(!list.length){ dd.innerHTML = '<div class="loading">No results</div>'; return; }
+      dd.innerHTML = '';
+      list.forEach(function(item){
+        var el = document.createElement('div');
+        el.className = 'autocomplete-item';
+        el.textContent = item.display_name;
+        el.onclick = function(){
+          document.getElementById('address-search').value = item.display_name;
+          var lat = parseFloat(item.lat), lng = parseFloat(item.lon);
+          marker.setLatLng([lat,lng]); map.setView([lat,lng],16);
+          dd.style.display='none';
+        };
+        dd.appendChild(el);
+      });
+    }
+
+    function renderSuggestions(list){
+      var ul = document.getElementById('suggestions');
+      ul.innerHTML = '';
+      if (!list || !list.length) return;
+      list.slice(0,5).forEach(function(s){
+        var li = document.createElement('li');
+        li.className = 'suggestion-item';
+        li.innerHTML = '<div class="suggestion-icon"></div><span>'+ s.display_name +'</span>';
+        li.onclick = function(){
+          document.getElementById('address-search').value = s.display_name;
+          var lat = parseFloat(s.lat), lng = parseFloat(s.lon);
+          marker.setLatLng([lat,lng]); map.setView([lat,lng],16);
+          document.getElementById('autocomplete-dropdown').style.display='none';
+        };
+        ul.appendChild(li);
+      });
+    }
+
+    window.addEventListener('load', function(){
+      initMap();
+      document.getElementById('address-search').addEventListener('input', function(e){
+        clearTimeout(debounceId);
+        var q = e.target.value.trim();
+        debounceId = setTimeout(function(){ searchAndRender(q); }, 800);
+      });
+      document.getElementById('address-search').addEventListener('keydown', function(e){
+        if (e.key === 'Enter') {
+          var q = e.target.value.trim();
+          if (q.length >= 3) searchAndRender(q);
+        }
+      });
+      document.getElementById('address-search').addEventListener('focus', function(e){
+        if(e.target.value.trim().length>=3){ document.getElementById('autocomplete-dropdown').style.display='block'; }
+      });
+      document.addEventListener('click', function(e){
+        var inside = e.target.closest ? e.target.closest('.input-container') : null;
+        if(!inside){ document.getElementById('autocomplete-dropdown').style.display='none'; }
+      });
+
+      document.getElementById('btn-current').onclick = function(){
+        if(geo){ map.setView([geo.lat, geo.lng], 16); marker.setLatLng([geo.lat, geo.lng]); reverseGeocode(geo.lat, geo.lng); }
+        else if(navigator.geolocation){
+          navigator.geolocation.getCurrentPosition(function(p){ var lat=p.coords.latitude,lng=p.coords.longitude; map.setView([lat,lng],16); marker.setLatLng([lat,lng]); reverseGeocode(lat,lng); }, function(){ alert('Unable to get your location. Please select on the map.'); });
+        }
+      };
+
+      document.getElementById('btn-select').onclick = function(){ isSelecting = true; map.getContainer().style.cursor = 'crosshair'; alert('Click on the map to select a location'); };
+
+      document.getElementById('btn-continue').onclick = function(){
+        var pos = marker.getLatLng();
+        var data = {
+          name: document.getElementById('name').value,
+          contact: document.getElementById('contact').value,
+          address: document.getElementById('address-search').value,
+          latitude: pos.lat,
+          longitude: pos.lng,
+          state: document.getElementById('state').textContent
+        };
+        alert('Address saved!\n\n' + JSON.stringify(data, null, 2));
+        console.log('Delivery Address Data', data);
+      };
+    });
+
+    function closeModal(){ if(confirm('Close without saving?')){ window.close(); } }
+  </script>
+</body>
+</html>
